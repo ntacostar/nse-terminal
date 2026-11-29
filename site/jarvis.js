@@ -574,7 +574,7 @@ async function loadLive() {
 }
 function applyLive() {
   if (!S.length) return;
-  const use = LIVE && LIVE.s && META.asof && LIVE.date > META.asof;   // only overlay when newer than the last close
+  const use = LIVE && LIVE.s && Object.keys(LIVE.s).length && META.asof && LIVE.date > META.asof;   // only if a licensed live feed is ever added
   S.forEach(r => {
     if (!r._eod) r._eod = { px: r.px, r1: r.r1 };
     const l = use && LIVE.s[r.sym];
@@ -592,6 +592,7 @@ function applyLive() {
 if (ON_WORKER) {
   ['setRepo', 'setTok'].forEach(id => { const el = $('#' + id); if (el) el.closest('label').style.display = 'none'; });
   const clr = $('#setClear'); if (clr) { clr.textContent = 'Sign out'; clr.onclick = () => { location.href = '/logout'; }; }
+  const mrow = document.querySelector('#modal .mrow'); if (mrow) { const al = document.createElement('button'); al.className = 'btn ghost'; al.textContent = 'Access log'; al.title = 'Needs the admin password'; al.onclick = () => { location.href = '/admin'; }; mrow.appendChild(al); }
   document.querySelectorAll('#modal .mbox p').forEach((p, i) => { if (i === 1) p.style.display = 'none'; });
   $('#btnUpdate').onclick = async () => {
     const b = $('#btnUpdate'); b.disabled = true; const label = b.textContent;
@@ -600,7 +601,7 @@ if (ON_WORKER) {
       step('⚡ Starting…');
       const r = await fetch('/api/update', { method: 'POST' }); const j = await r.json();
       if (!j.ok) throw new Error(j.error || 'could not start');
-      if (j.done) { await Promise.all([loadLive(), loadNews()]); toast(`Live prices updated for ${j.n} stocks.`, 5000); showBriefing(true); b.textContent = label; b.disabled = false; return; }
+      if (false && j.done) { await Promise.all([loadLive(), loadNews()]); toast(`Live prices updated for ${j.n} stocks.`, 5000); showBriefing(true); b.textContent = label; b.disabled = false; return; }
       const wf = j.started[0] === 'intraday.yml' ? 'intraday' : 'update';
       toast(wf === 'intraday' ? 'Fetching live prices for all 500 stocks (about 1 minute).' : 'Fetching the latest NSE files and recalculating (about 2 minutes).', 6000);
       const t0 = Date.now(); let seen = false;
