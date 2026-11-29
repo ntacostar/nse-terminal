@@ -62,25 +62,30 @@ def main():
     rows = list(csv.reader(open(os.path.join(os.path.dirname(__file__), "..", "state", "export", "stocks.csv"), encoding="utf-8")))[2:]
     uni = {r[0]: ("S" if r[2].startswith("Small") else "M") for r in rows}
 
-    def one(sym):
-        u = "https://query1.finance.yahoo.com/v8/finance/chart/%s.NS?range=1d&interval=1d" % urllib.parse.quote(sym)
+    def batch(syms):   # Yahoo's spark endpoint returns 20 stocks per call
+        u = "https://query2.finance.yahoo.com/v7/finance/spark?range=1d&interval=1d&symbols=" + ",".join(urllib.parse.quote(x) + ".NS" for x in syms)
         for i in range(3):
             try:
-                with urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=20) as r:
-                    m = json.loads(r.read())["chart"]["result"][0]["meta"]
-                px, pc = m.get("regularMarketPrice"), m.get("chartPreviousClose") or m.get("previousClose")
-                return sym, {"i": uni[sym], "px": f(px), "pc": f(pc), "ch": f((px / pc - 1) * 100) if px and pc else None,
-                             "hi": f(m.get("regularMarketDayHigh")), "lo": f(m.get("regularMarketDayLow")),
-                             "v": f(m.get("regularMarketVolume")), "ts": m.get("regularMarketTime")}
-            except Exception as e:  # noqa
-                err = e.__class__.__name__
-                time.sleep(1 + i)
-        return sym, None
+                with urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=25) as r:
+                    res = json.loads(r.read())["spark"]["result"]
+                out = []
+                for x in res:
+                    m = ((x.get("response") or [{}])[0]).get("meta") or {}
+                    sym = (x.get("symbol") or "")[:-3]
+                    px, pc = m.get("regularMarketPrice"), m.get("chartPreviousClose") or m.get("previousClose")
+                    if sym in uni and px:
+                        out.append((sym, {"i": uni[sym], "px": f(px), "pc": f(pc), "ch": f((px / pc - 1) * 100) if pc else None,
+                                          "hi": f(m.get("regularMarketDayHigh")), "lo": f(m.get("regularMarketDayLow")),
+                                          "v": f(m.get("regularMarketVolume")), "ts": m.get("regularMarketTime")}))
+                return out
+            except Exception:  # noqa
+                time.sleep(2 + 2 * i)
+        return []
 
-    with ThreadPoolExecutor(12) as ex:
-        for sym, v in ex.map(one, list(uni)):
-            if v:
-                stocks[sym] = v
+    syms = list(uni)
+    with ThreadPoolExecutor(4) as ex:
+        for part in ex.map(batch, [syms[i:i + 20] for i in range(0, len(syms), 20)]):
+            stocks.update(part)
     miss = [s for s in uni if s not in stocks]
     if miss:
         errors.append("no live price for %d: %s" % (len(miss), ", ".join(miss[:15])))
