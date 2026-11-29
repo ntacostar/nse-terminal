@@ -170,9 +170,11 @@ select = function (sym, scroll) {
   _select(sym, scroll);
   const box = $('#detail'), L = NEWS.items.filter(x => (x.sy || []).some(s => s[0] === sym)).slice(0, 8);
   const links = box.querySelector('.links'); if (!links) return;
+  const dh = box.querySelector('.dh'); if (dh) { dh.after(links); links.classList.add('top'); }   // TradingView & links always visible
+  box.scrollTop = 0;
   const sec = document.createElement('div'); sec.className = 'sec';
   sec.innerHTML = `<h4>News &amp; filings · last 3 days</h4>${L.length ? L.map(x => `<div class="hold"><a class="hn" href="${esc(x.u)}" target="_blank" rel="noopener" title="${esc(x.t)}" style="text-decoration:none"><span class="dot ${x.tone}"></span> ${esc(x.t)}</a><span class="hp mut">${ago(x.d)}</span></div>`).join('') : '<div class="mut">No headlines tagged to this stock.</div>'}`;
-  links.before(sec);
+  box.appendChild(sec);
 };
 
 // ------------------------------------------------------------------ VOICE

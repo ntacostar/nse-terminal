@@ -205,3 +205,6 @@ tr.click{cursor:pointer} tr.click:hover td{background:rgba(34,211,238,.07)}
   .hsec{grid-template-columns:1fr} .controls .auto:first-of-type{display:none}
 }
 .hero p,.alert{overflow-wrap:anywhere} .filterbar{min-width:0}
+
+#detail .links.top{position:sticky;top:0;z-index:3;background:rgba(6,21,33,.98);border-bottom:1px solid var(--line);padding:8px 14px}
+#detail{max-height:62vh}

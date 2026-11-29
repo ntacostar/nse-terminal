@@ -163,6 +163,9 @@ def tag(item, uni):
     imp += 2 if cat == "Policy" else 1 if cat in ("Funds & Flows", "Results") else 0
     imp += 1 if re.search(r"\bRBI\b|\bSEBI\b|repo|budget|tariff|block deal|bulk deal|stake|order|upper circuit|"
                           r"lower circuit|record|crash|surge|plunge", item["t"], re.I) else 0
+    if re.search(r"recovery certificate|release order|notice of attachment|demand notice|settlement order|"
+                 r"adjudication order|exemption order|order in the matter of|summons|show cause", item["t"], re.I):
+        imp, syms = 1, []        # routine SEBI enforcement paperwork: keep it on the wire, never headline it
     item.update({"c": cat, "tone": tone, "sy": syms, "imp": min(imp, 5)})
     return item
 
