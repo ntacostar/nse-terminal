@@ -190,7 +190,7 @@ select = function (sym, scroll) {
 // five alternative transcripts scored against stocks and commands, and a per-browser memory of corrections
 // so it learns how you pronounce names.
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, listening = false, wake = false, handled = false, silenceT = null, lastAlts = [], lastHeard = '';
+let oneShot = false, rec = null, listening = false, wake = false, handled = false, silenceT = null, lastAlts = [], lastHeard = '';
 const ALIAS_KEY = 'nt-voice-aliases';
 const aliases = (() => { try { return JSON.parse(localStorage.getItem(ALIAS_KEY) || '{}'); } catch (e) { return {}; } })();
 function saveAliases() { try { localStorage.setItem(ALIAS_KEY, JSON.stringify(aliases)); } catch (e) { } }
@@ -220,11 +220,11 @@ function speakThen(text, then) {
   u.onend = go; u.onerror = go; setTimeout(go, 4000); speechSynthesis.speak(u);
 }
 function greetAndListen() {
-  if (listening) { stopListening(); return; }
+  if (listening && !wake) { stopListening(); return; }
+  oneShot = true; wake = false; try { rec && rec.abort(); } catch (e) { } rec = null;
   const h = +new Date().toLocaleString('en-IN', { hour: 'numeric', hour12: false, timeZone: 'Asia/Kolkata' });
   const k = h >= 5 && h < 12 && Math.random() < .5 ? 'greet3' : h >= 18 && Math.random() < .4 ? 'greet4' : Math.random() < .75 ? 'greet1' : 'greet2';
   hud('Jarvis', '', CLIP_TEXT[k], true);
-  $('#btnJarvis').classList.add('on');
   playClip(k, () => listenOnce(true));
 }
 function say(text, force) {
@@ -255,7 +255,7 @@ function finish(alts) {
   let list = alts.filter(Boolean);
   if (wake) list = list.filter(a => /\b(jarvis|jervis|jarvi|service|jarvas)\b/i.test(a)).map(a => a.replace(/^.*?\b(jarvis|jervis|jarvi|service|jarvas)\b[\s,]*/i, ''));
   if (!list.length) { handled = false; return; }
-  if (!list[0].trim()) { say('Yes?'); handled = false; listenOnce(); return; }
+  if (!list[0].trim()) { handled = false; wake = false; oneShot = true; try { rec && rec.abort(); } catch (e) { } rec = null; setTimeout(greetAndListen, 150); return; }   // just "Jarvis": greet, then listen
   act(bestAlt(list));
 }
 function onResult(e) {
@@ -278,21 +278,20 @@ function makeRec(continuous) {
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { wake = false; $('#wakeChk').checked = false; listening = false; hud('Microphone blocked', '', 'Allow the microphone for this site (the icon in the address bar), then try again. Ctrl+K lets you type commands.'); }
     else if (e.error === 'no-speech' && !wake) { listening = false; hud('Standing by', '', 'I did not hear anything. Click Jarvis or press J and speak after the greeting.'); playClip('again'); }
   };
-  r.onend = () => { listening = false; $('#btnJarvis').classList.remove('on'); $('#orb').classList.remove('listening'); $('#hud .reactor').classList.remove('listening'); if (wake) setTimeout(startWake, 250); };
+  r.onend = () => { listening = false; $('#orb').classList.remove('listening'); $('#hud .reactor').classList.remove('listening'); if (r === rec) { if (!wake) oneShot = false; if ($('#wakeChk').checked && !oneShot) setTimeout(startWake, 250); } };
   return r;
 }
 function listenOnce(fromGreeting) {
   if (!SR) { openPalette(); toast('Voice needs Chrome or Edge (or Safari). Type your command instead.', 6000); return; }
   try { rec && rec.abort(); } catch (e) { }
   if ('speechSynthesis' in window && !fromGreeting) speechSynthesis.cancel();
-  wake = false; handled = false; lastHeard = '';
+  wake = false; oneShot = true; handled = false; lastHeard = '';
   rec = makeRec(true);
   try { rec.start(); listening = true; chirp(true); hud('Listening…', '', fromGreeting ? null : '', true); } catch (e) { }
   setTimeout(() => { if (listening && !handled) stopListening(); }, 9000);
 }
-function startWake() { if (!SR || !$('#wakeChk').checked) return; wake = true; handled = false; try { rec && rec.abort(); } catch (e) { } rec = makeRec(true); try { rec.start(); listening = true; $('#orb').classList.add('listening'); } catch (e) { } }
+function startWake() { if (!SR || !$('#wakeChk').checked || oneShot) return; wake = true; handled = false; try { rec && rec.abort(); } catch (e) { } rec = makeRec(true); try { rec.start(); listening = true; $('#orb').classList.add('listening'); } catch (e) { } }
 $('#orb').onclick = greetAndListen;
-$('#btnJarvis').onclick = greetAndListen;
 $('#wakeChk').onchange = e => { if (e.target.checked) { if (!SR) { e.target.checked = false; toast('This browser has no speech recognition. Use Chrome or Edge.'); return; } startWake(); toast('Wake word on. Say "Jarvis" and then a command.', 5000); } else { wake = false; try { rec && rec.abort(); } catch (e) { } } };
 
 // teaching: when Jarvis mishears, type what you meant once; it remembers that sound for next time
