@@ -1,0 +1,40 @@
+name: intraday
+
+# Live prices for all 500 stocks during market hours. Started by the Cloudflare Worker's timer
+# (hourly 9:15-15:35 IST on weekdays) or by hand. Publishes live.json straight to Cloudflare; no site rebuild.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: intraday
+  cancel-in-progress: true
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            pipeline
+            ci
+            wrangler.toml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Fetch live prices, index levels and filings
+        run: python pipeline/intraday.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live
+          path: out/live.json
+          retention-days: 2
+      - name: Publish to Cloudflare
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        run: |
+          bash ci/cf-setup.sh
+          wrangler kv key put live.json --path out/live.json --binding STORE --remote
