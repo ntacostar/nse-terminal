@@ -63,8 +63,9 @@ def main():
     uni = {r[0]: ("S" if r[2].startswith("Small") else "M") for r in rows}
 
     def batch(syms):   # Yahoo's spark endpoint returns 20 stocks per call
-        u = "https://query2.finance.yahoo.com/v7/finance/spark?range=1d&interval=1d&symbols=" + ",".join(urllib.parse.quote(x) + ".NS" for x in syms)
-        for i in range(3):
+        q = ",".join(urllib.parse.quote(x) + ".NS" for x in syms)
+        for i in range(4):
+            u = "https://query%d.finance.yahoo.com/v7/finance/spark?range=1d&interval=1d&symbols=%s" % (2 - i % 2, q)
             try:
                 with urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=25) as r:
                     res = json.loads(r.read())["spark"]["result"]
@@ -78,7 +79,8 @@ def main():
                                           "hi": f(m.get("regularMarketDayHigh")), "lo": f(m.get("regularMarketDayLow")),
                                           "v": f(m.get("regularMarketVolume")), "ts": m.get("regularMarketTime")}))
                 return out
-            except Exception:  # noqa
+            except Exception as e:  # noqa
+                print("batch", syms[0], "try", i, e.__class__.__name__, str(e)[:120])
                 time.sleep(2 + 2 * i)
         return []
 
