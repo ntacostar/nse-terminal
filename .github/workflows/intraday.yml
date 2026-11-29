@@ -27,7 +27,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Probe
+        run: python ci/probe.py
       - name: Fetch live prices, index levels and filings
+        if: false
         run: python pipeline/intraday.py
       - uses: actions/upload-artifact@v4
         with:
