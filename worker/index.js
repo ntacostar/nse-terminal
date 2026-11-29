@@ -148,7 +148,8 @@ async function collectNews(env) {
 }
 
 // ---------------------------------------------------------------- hourly NSE snapshot (market hours)
-// Only official NSE sources: index levels and company filings. Stock prices stay NSE end-of-day (no Yahoo).
+// Index levels and company filings from NSE; live stock prices from Yahoo Finance's NSE quotes.
+const r2 = x => x == null || isNaN(x) ? null : Math.round(x * 100) / 100;
 const WATCH = ['NIFTY 50', 'NIFTY MIDCAP 150', 'NIFTY SMALLCAP 250', 'NIFTY MICROCAP 250', 'INDIA VIX'];
 async function collectLive(env) {
   const uniRes = await env.ASSETS.fetch(new Request('https://assets.local/data/syms.json'));
@@ -166,9 +167,25 @@ async function collectLive(env) {
         imp: /result|outcome of board|acquisition|award|order|bagging|merger|scheme of arrangement|fund raising|preferential|QIP|buyback|bonus|split/i.test(x.desc) ? 4 : 2 };
     });
   } catch (e) { }
-  if (!Object.keys(idx).length && !filings.length) throw new Error('NSE did not answer Cloudflare');
-  const tIst = new Date(Date.now() + 5.5 * 3600e3);
-  const out = { t: tIst.toISOString().replace('Z', '+05:30'), date: tIst.toISOString().slice(0, 10), fetched: new Date().toISOString(), n: 0, idx, s: {}, filings, src: 'nse' };
+  // live stock prices: Yahoo Finance's NSE quotes (real-time per Yahoo), 20 stocks per call
+  const s = {}; let ts = 0, yErr = '';
+  const syms = Object.keys(uni), batches = [];
+  for (let i = 0; i < syms.length; i += 20) batches.push(syms.slice(i, i + 20));
+  await Promise.all(batches.map(async (b, k) => {
+    const u = `https://query${1 + k % 2}.finance.yahoo.com/v7/finance/spark?range=1d&interval=1d&symbols=` + b.map(x => encodeURIComponent(x) + '.NS').join(',');
+    try {
+      const r = await fetch(u, { headers: { 'User-Agent': H['User-Agent'], Accept: 'application/json' } }); if (!r.ok) { yErr = 'Yahoo HTTP ' + r.status; return; }
+      for (const x of ((await r.json()).spark || {}).result || []) {
+        const m = ((x.response || [])[0] || {}).meta || {}, sym = (x.symbol || '').slice(0, -3), px = m.regularMarketPrice, pc = m.chartPreviousClose || m.previousClose;
+        if (uni[sym] && px) { s[sym] = { i: uni[sym], px: r2(px), pc: r2(pc), ch: pc ? r2((px / pc - 1) * 100) : null, hi: r2(m.regularMarketDayHigh), lo: r2(m.regularMarketDayLow), v: m.regularMarketVolume ?? null }; ts = Math.max(ts, m.regularMarketTime || 0); }
+      }
+    } catch (e) { yErr = String(e.message || e).slice(0, 80); }
+  }));
+  const n = Object.keys(s).length;
+  await env.STORE.put('live-status', JSON.stringify({ at: new Date().toISOString(), stocks: n, indices: Object.keys(idx).length, filings: filings.length, yahooError: yErr || null }));
+  if (n < 100 && !Object.keys(idx).length && !filings.length) throw new Error('no live data: ' + (yErr || 'NSE silent'));
+  const tIst = new Date(((ts || Date.now() / 1000) * 1000) + 5.5 * 3600e3);
+  const out = { t: tIst.toISOString().replace('Z', '+05:30'), date: tIst.toISOString().slice(0, 10), fetched: new Date().toISOString(), n, idx, s, filings, src: 'yahoo+nse' };
   await env.STORE.put('live.json', JSON.stringify(out));
   return out;
 }
@@ -179,6 +196,8 @@ function ist(d = new Date()) { const t = new Date(d.getTime() + 5.5 * 3600e3); r
 async function onSchedule(env, when) {
   const { h, m, wd } = ist(when), weekday = wd >= 1 && wd <= 5, at = (H, M) => h === H && m >= M && m < M + 5;
   const jobs = [collectNews(env)];
+  const dep = env.DEPLOY_ID || 'x';
+  if ((await env.STORE.get('live-selftest')) !== dep) { await env.STORE.put('live-selftest', dep); jobs.push(collectLive(env).catch(e => env.STORE.put('live-status', JSON.stringify({ at: new Date().toISOString(), error: String(e.message || e) })))); }
   if (weekday && ((h >= 9 && h <= 15 && m >= 15 && m < 20) || at(15, 35))) jobs.push(liveOrGithub(env));
   if ((weekday && (at(18, 30) || at(21, 30))) || at(7, 45)) jobs.push(dispatch(env, 'update.yml'));
   await Promise.allSettled(jobs);
@@ -230,6 +249,9 @@ export default {
     }
     if (p === '/api/update' && req.method === 'POST') {
       const { h, wd } = ist(), open = wd >= 1 && wd <= 5 && h >= 9 && h < 16;
+      if (open) {
+        try { const l = await collectLive(env); if (l.n >= 100) { ctx.waitUntil(collectNews(env)); return json({ ok: true, started: ['live'], done: true, n: l.n, at: new Date().toISOString() }); } } catch (e) { /* fall back to GitHub */ }
+      }
       const wf = open ? ['update.yml', 'intraday.yml'] : ['update.yml'];
       const r = await Promise.all(wf.map(w => dispatch(env, w)));
       ctx.waitUntil(collectNews(env));

@@ -4,6 +4,11 @@ name: intraday
 # (hourly 9:15-15:35 IST on weekdays) or by hand. Publishes live.json straight to Cloudflare; no site rebuild.
 on:
   workflow_dispatch:
+    inputs:
+      check_only:
+        description: "Only show the Cloudflare live-price status"
+        type: boolean
+        default: false
 
 concurrency:
   group: intraday
@@ -27,15 +32,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Cloudflare live-price status
+        if: ${{ inputs.check_only && env.CLOUDFLARE_API_TOKEN != '' }}
+        run: |
+          bash ci/cf-setup.sh
+          echo "live-status: $(wrangler kv key get live-status --binding STORE --remote 2>/dev/null)"
       - name: Fetch live prices, index levels and filings
+        if: ${{ !inputs.check_only }}
         run: python pipeline/intraday.py
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.check_only }}
         with:
           name: live
           path: out/live.json
           retention-days: 2
       - name: Publish to Cloudflare
-        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' && !inputs.check_only }}
         run: |
           bash ci/cf-setup.sh
           wrangler kv key put live.json --path out/live.json --binding STORE --remote

@@ -601,7 +601,7 @@ if (ON_WORKER) {
       step('⚡ Starting…');
       const r = await fetch('/api/update', { method: 'POST' }); const j = await r.json();
       if (!j.ok) throw new Error(j.error || 'could not start');
-      if (false && j.done) { await Promise.all([loadLive(), loadNews()]); toast(`Live prices updated for ${j.n} stocks.`, 5000); showBriefing(true); b.textContent = label; b.disabled = false; return; }
+      if (j.done) { await Promise.all([loadLive(), loadNews()]); toast(`Live prices updated for ${j.n} stocks.`, 5000); showBriefing(true); b.textContent = label; b.disabled = false; return; }
       const wf = j.started[0] === 'intraday.yml' ? 'intraday' : 'update';
       toast(wf === 'intraday' ? 'Fetching live prices for all 500 stocks (about 1 minute).' : 'Fetching the latest NSE files and recalculating (about 2 minutes).', 6000);
       const t0 = Date.now(); let seen = false;
