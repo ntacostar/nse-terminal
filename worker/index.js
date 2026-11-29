@@ -162,8 +162,8 @@ export default {
     const url = new URL(req.url), p = url.pathname;
     if (!env.SITE_PASSWORD) return html('<h1>Setup incomplete: SITE_PASSWORD is not set.</h1>', 500);
     if (p === '/login' && req.method === 'POST') {
-      const f = await req.formData(); const pw = String(f.get('password') || '');
-      if (!safeEq(pw, env.SITE_PASSWORD)) { await new Promise(r => setTimeout(r, 600)); return html(LOGIN('Wrong password.'), 401); }
+      const f = await req.formData(); const pw = String(f.get('password') || '').trim();
+      if (!safeEq(pw, String(env.SITE_PASSWORD).trim()))   // ignore stray spaces/new lines from copy-paste { await new Promise(r => setTimeout(r, 600)); return html(LOGIN('Wrong password.'), 401); }
       const exp = Math.floor(Date.now() / 1000) + 30 * DAY;
       return new Response(null, { status: 303, headers: { Location: '/', 'Set-Cookie': `${COOKIE}=${await token(env, exp)}; Path=/; Max-Age=${30 * DAY}; HttpOnly; Secure; SameSite=Lax` } });
     }
