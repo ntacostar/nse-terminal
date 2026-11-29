@@ -164,29 +164,45 @@ function renderBrief() {
   $('#bNews').onclick = () => openTab('news');
 }
 
-// news inside the stock detail
+// stock panel: takes the whole terminal column, links pinned on top, everything scrolls
 const _select = select;
+function closeDetail() { $('#detail').style.display = 'none'; $('#term').classList.remove('detail-open'); st.sel = null; renderTerm(); }
 select = function (sym, scroll) {
   _select(sym, scroll);
   const box = $('#detail'), L = NEWS.items.filter(x => (x.sy || []).some(s => s[0] === sym)).slice(0, 8);
-  const links = box.querySelector('.links'); if (!links) return;
-  const dh = box.querySelector('.dh'); if (dh) { dh.after(links); links.classList.add('top'); }   // TradingView & links always visible
+  $('#term').classList.add('detail-open');
+  const links = box.querySelector('.links'), dh = box.querySelector('.dh');
+  if (dh) {
+    const back = document.createElement('button'); back.className = 'back'; back.textContent = '← All stocks'; back.onclick = closeDetail;
+    dh.prepend(back);
+    const x = dh.querySelector('.x'); if (x) x.onclick = closeDetail;
+    const top = document.createElement('div'); top.className = 'dtop'; dh.before(top); top.append(dh); if (links) { top.append(links); links.classList.add('top'); }
+  }
   box.scrollTop = 0;
   const sec = document.createElement('div'); sec.className = 'sec';
   sec.innerHTML = `<h4>News &amp; filings · last 3 days</h4>${L.length ? L.map(x => `<div class="hold"><a class="hn" href="${esc(x.u)}" target="_blank" rel="noopener" title="${esc(x.t)}" style="text-decoration:none"><span class="dot ${x.tone}"></span> ${esc(x.t)}</a><span class="hp mut">${ago(x.d)}</span></div>`).join('') : '<div class="mut">No headlines tagged to this stock.</div>'}`;
   box.appendChild(sec);
+  if (innerWidth < 1150) $('#term').scrollIntoView({ behavior: 'smooth', block: 'start' });
 };
 
 // ------------------------------------------------------------------ VOICE
+// Fast path: interim results + our own 0.7 s silence detector (Chrome otherwise waits ~2 s before "final"),
+// five alternative transcripts scored against stocks and commands, and a per-browser memory of corrections
+// so it learns how you pronounce names.
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, listening = false, wake = false, oneShot = false;
+let rec = null, listening = false, wake = false, handled = false, silenceT = null, lastAlts = [], lastHeard = '';
+const ALIAS_KEY = 'nt-voice-aliases';
+const aliases = (() => { try { return JSON.parse(localStorage.getItem(ALIAS_KEY) || '{}'); } catch (e) { return {}; } })();
+function saveAliases() { try { localStorage.setItem(ALIAS_KEY, JSON.stringify(aliases)); } catch (e) { } }
 function pickVoice() { const vs = speechSynthesis.getVoices(); return vs.find(v => /Daniel|UK English Male|en-GB.*Male/i.test(v.name)) || vs.find(v => v.lang === 'en-GB') || vs.find(v => v.lang === 'en-IN') || vs.find(v => /^en/.test(v.lang)); }
 function say(text, force) {
   hud(null, null, text);
   if (!('speechSynthesis' in window) || (!force && !$('#setVoice').checked)) return;
-  speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); const v = pickVoice(); if (v) u.voice = v; u.rate = 1.03; u.pitch = .95; speechSynthesis.speak(u);
+  speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); const v = pickVoice(); if (v) u.voice = v; u.rate = 1.08; u.pitch = .95; speechSynthesis.speak(u);
 }
-if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => { };
+if ('speechSynthesis' in window) { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); }
+let actx;
+function chirp(up) { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = up ? 880 : 520; o.type = 'sine'; g.gain.setValueAtTime(.08, actx.currentTime); g.gain.exponentialRampToValueAtTime(.0001, actx.currentTime + .14); o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + .15); } catch (e) { } }
 let hudT;
 function hud(state, heard, reply, keep) {
   const h = $('#hud'); h.classList.remove('hidden');
@@ -195,53 +211,135 @@ function hud(state, heard, reply, keep) {
   if (reply != null) $('#hudReply').textContent = reply;
   h.querySelector('.reactor').classList.toggle('listening', listening);
   $('#orb').classList.toggle('listening', listening);
-  clearTimeout(hudT); if (!keep && !listening) hudT = setTimeout(() => h.classList.add('hidden'), 9000);
+  $('#hudTeach').classList.toggle('hidden', !lastHeard || listening);
+  clearTimeout(hudT); if (!keep && !listening) hudT = setTimeout(() => { if (document.activeElement !== $('#teachIn')) h.classList.add('hidden'); }, 12000);
 }
-$('#hud').onclick = () => { $('#hud').classList.add('hidden'); if (oneShot && rec) rec.abort(); };
-function makeRec() {
-  const r = new SR(); r.lang = 'en-IN'; r.interimResults = true; r.maxAlternatives = 1; r.continuous = wake;
-  r.onresult = e => {
-    const res = e.results[e.results.length - 1], txt = res[0].transcript.trim();
-    if (wake && !oneShot) {
-      if (!/\bjarvis\b|\bjervis\b|\bjarvi\b/i.test(txt)) return;
-      hud('Listening…', txt, '', true);
-      if (res.isFinal) { const cmd = txt.replace(/^.*?\b(jarvis|jervis|jarvi)\b[\s,]*/i, ''); if (cmd) act(cmd); else { say('Yes?'); } }
-      return;
-    }
-    hud('Listening…', txt, '', true);
-    if (res.isFinal) act(txt);
+$('#hudClose').onclick = () => { $('#hud').classList.add('hidden'); stopListening(); };
+function stopListening() { clearTimeout(silenceT); try { rec && rec.stop(); } catch (e) { } }
+function finish(alts) {
+  if (handled) return; handled = true; clearTimeout(silenceT);
+  if (!wake) stopListening();
+  listening = false; chirp(false);
+  let list = alts.filter(Boolean);
+  if (wake) list = list.filter(a => /\b(jarvis|jervis|jarvi|service|jarvas)\b/i.test(a)).map(a => a.replace(/^.*?\b(jarvis|jervis|jarvi|service|jarvas)\b[\s,]*/i, ''));
+  if (!list.length) { handled = false; return; }
+  if (!list[0].trim()) { say('Yes?'); handled = false; listenOnce(); return; }
+  act(bestAlt(list));
+}
+function onResult(e) {
+  const alts = [];
+  let txt = '';
+  for (let i = e.resultIndex; i < e.results.length; i++) txt += e.results[i][0].transcript;
+  const last = e.results[e.results.length - 1];
+  for (let k = 0; k < last.length; k++) alts.push((e.results.length > 1 ? Array.from(e.results).slice(e.resultIndex, -1).map(r => r[0].transcript).join(' ') + ' ' : '') + last[k].transcript);
+  txt = txt.trim(); if (!txt) return;
+  if (wake && !/\b(jarvis|jervis|jarvi|jarvas)\b/i.test(txt)) return;
+  hud('Listening…', txt, '', true);
+  clearTimeout(silenceT);
+  if (last.isFinal) return finish(alts);
+  silenceT = setTimeout(() => finish(alts.length ? alts : [txt]), 700);   // you stopped talking: act now
+}
+function makeRec(continuous) {
+  const r = new SR(); r.lang = 'en-IN'; r.interimResults = true; r.maxAlternatives = 5; r.continuous = continuous;
+  r.onresult = onResult;
+  r.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { wake = false; $('#wakeChk').checked = false; listening = false; hud('Microphone blocked', '', 'Allow the microphone for this site (the icon in the address bar), then try again. Ctrl+K lets you type commands.'); }
+    else if (e.error === 'no-speech' && !wake) { listening = false; hud('Standing by', '', 'I did not hear anything. Press J or click the reactor and speak right after the beep.'); }
   };
-  r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { wake = false; $('#wakeChk').checked = false; hud('Microphone blocked', '', 'Allow microphone access for this site in the browser, then try again. You can also type commands with Ctrl+K.'); } else if (e.error === 'no-speech' && oneShot) hud('Standing by', '', 'I did not hear anything. Click the reactor or press J to try again.'); };
-  r.onend = () => { listening = false; $('#orb').classList.remove('listening'); $('#hud .reactor').classList.remove('listening'); if (wake) { setTimeout(() => { try { oneShot = false; rec = makeRec(); rec.start(); listening = true; } catch (e) { } }, 400); } };
+  r.onend = () => { listening = false; $('#orb').classList.remove('listening'); $('#hud .reactor').classList.remove('listening'); if (wake) setTimeout(startWake, 250); };
   return r;
 }
 function listenOnce() {
-  if (!SR) { openPalette(); toast('Voice needs Chrome, Edge or Safari. Type your command instead.', 6000); return; }
-  try { if (rec) rec.abort(); } catch (e) { }
-  speechSynthesis && speechSynthesis.cancel();
-  oneShot = true; const prevWake = wake; wake = false;
-  rec = makeRec(); rec.onend = () => { listening = false; $('#orb').classList.remove('listening'); $('#hud .reactor').classList.remove('listening'); wake = prevWake; if (wake) startWake(); };
-  try { rec.start(); listening = true; hud('Listening…', '', '', true); } catch (e) { }
+  if (!SR) { openPalette(); toast('Voice needs Chrome or Edge (or Safari). Type your command instead.', 6000); return; }
+  try { rec && rec.abort(); } catch (e) { }
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  wake = false; handled = false; lastHeard = '';
+  rec = makeRec(true);
+  try { rec.start(); listening = true; chirp(true); hud('Listening…', '', '', true); } catch (e) { }
+  setTimeout(() => { if (listening && !handled) stopListening(); }, 9000);
 }
-function startWake() { if (!SR) return; wake = true; oneShot = false; try { if (rec) rec.abort(); } catch (e) { } rec = makeRec(); try { rec.start(); listening = true; $('#orb').classList.add('listening'); } catch (e) { } }
+function startWake() { if (!SR || !$('#wakeChk').checked) return; wake = true; handled = false; try { rec && rec.abort(); } catch (e) { } rec = makeRec(true); try { rec.start(); listening = true; $('#orb').classList.add('listening'); } catch (e) { } }
 $('#orb').onclick = listenOnce;
-$('#wakeChk').onchange = e => { if (e.target.checked) { if (!SR) { e.target.checked = false; toast('This browser has no speech recognition. Use Chrome or Edge.'); return; } startWake(); toast('Wake word on. Say "Jarvis" followed by a command.', 5000); } else { wake = false; try { rec && rec.abort(); } catch (e) { } } };
+$('#wakeChk').onchange = e => { if (e.target.checked) { if (!SR) { e.target.checked = false; toast('This browser has no speech recognition. Use Chrome or Edge.'); return; } startWake(); toast('Wake word on. Say "Jarvis" and then a command.', 5000); } else { wake = false; try { rec && rec.abort(); } catch (e) { } } };
+
+// teaching: when Jarvis mishears, type what you meant once; it remembers that sound for next time
+function teach() {
+  const want = $('#teachIn').value.trim(); if (!want || !lastHeard) return;
+  const heardCore = stripVerbs(nrm(lastHeard)), wantStock = findStock(want);
+  if (heardCore) aliases[heardCore] = wantStock ? wantStock.sym.toLowerCase() : want.toLowerCase();
+  aliases['__' + nrm(lastHeard)] = want;
+  saveAliases(); $('#teachIn').value = '';
+  toast(`Learned: “${lastHeard}” now means “${wantStock ? wantStock.sym : want}”. ${Object.keys(aliases).filter(k => !k.startsWith('__')).length} words learned in this browser.`, 6000);
+  act(want, true);
+}
+$('#teachGo').onclick = teach;
+$('#teachIn').onkeydown = e => { if (e.key === 'Enter') teach(); e.stopPropagation(); };
 
 // ------------------------------------------------------------------ COMMANDS
-const nrm = s => String(s).toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9 ]/g, ' ').replace(/\b(ltd|limited|the|india|of|co|company|corp|corporation|industries|inds)\b/g, ' ').replace(/\s+/g, ' ').trim();
+const nrm = s => String(s).toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9 ]/g, ' ').replace(/\b(ltd|limited|the|india|of|co|company|corp|corporation|industries|inds|share|shares|stock|stocks)\b/g, ' ').replace(/\s+/g, ' ').trim();
 const NUM = { one: 1, two: 2, three: 3, five: 5, six: 6, fifteen: 15 };
+const VERBS = /\b(show|open|chart|pull up|find|search|look up|tell me about|how is|how s|what about|go to|take me to|navigate to|display|bring up|me|please|jarvis|the|of|on|for|price|doing|today)\b/g;
+const stripVerbs = q => q.replace(VERBS, ' ').replace(/\s+/g, ' ').trim();
+// rough phonetic key so "jupitor wagon", "k fin tech", "garden reach ship builders" still land
+const phon = w => w.toLowerCase().replace(/[^a-z]/g, '').replace(/ph/g, 'f').replace(/ck|q/g, 'k').replace(/[wv]/g, 'v').replace(/z/g, 's').replace(/(th)/g, 't').replace(/(.)\1+/g, '$1').replace(/(?!^)[aeiouyh]/g, '');
+function lev(a, b) { const m = a.length, n = b.length; if (!m || !n) return Math.max(m, n); let p = Array.from({ length: n + 1 }, (_, j) => j); for (let i = 1; i <= m; i++) { const c = [i]; for (let j = 1; j <= n; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; } return p[n]; }
+const sim = (a, b) => 1 - lev(a, b) / Math.max(a.length, b.length, 1);
+let STKIDX = null;
+function stockIndex() {
+  if (STKIDX && STKIDX.n === S.length) return STKIDX;
+  STKIDX = { n: S.length, rows: S.map(x => { const w = nrm(x.n).split(' ').filter(Boolean); return { x, w, full: w.join(' '), ph: w.map(phon).join(' '), sym: x.sym.toLowerCase().replace(/[^a-z0-9]/g, '') }; }) };
+  return STKIDX;
+}
 function findStock(q) {
-  q = nrm(q); if (!q) return null; const flat = q.replace(/ /g, '').toUpperCase();
-  let r = S.find(x => x.sym.replace(/[^A-Z0-9]/g, '') === flat); if (r) return r;
-  r = S.find(x => nrm(x.n) === q) || S.find(x => nrm(x.n).startsWith(q)) || (q.length >= 4 && S.find(x => nrm(x.n).includes(q))); if (r) return r;
-  const qw = new Set(q.split(' ')); let best = null, bs = 0;
-  S.forEach(x => { const w = nrm(x.n).split(' ').filter(t => t.length >= 3); if (!w.length) return; const hit = w.filter(t => qw.has(t)).length; const sc = hit / w.length + (qw.has(w[0]) ? .5 : 0); if (hit && sc > bs) { bs = sc; best = x; } });
-  return bs >= .9 ? best : null;
+  q = nrm(q); if (!q) return null;
+  if (aliases[q]) q = nrm(aliases[q]);
+  q = q.replace(/\b([a-z]) (?=[a-z]\b)/g, '$1');                 // "i r c o n" -> "ircon"
+  const flat = q.replace(/ /g, '');
+  const I = stockIndex().rows;
+  let r = I.find(x => x.sym === flat); if (r) return r.x;
+  r = I.find(x => x.full === q) || I.find(x => x.full.startsWith(q + ' ')) || (q.length >= 4 && I.find(x => (' ' + x.full + ' ').includes(' ' + q + ' '))); if (r) return r.x;
+  const qw = q.split(' '), qph = qw.map(phon).join(' ');
+  let best = null, bs = 0;
+  for (const x of I) {
+    const k = Math.min(x.w.length, Math.max(qw.length, 1));
+    const head = x.w.slice(0, k).join(' '), headPh = x.w.slice(0, k).map(phon).join(' ');
+    let sc = Math.max(sim(q, head), sim(qph, headPh) * .97, sim(flat, x.sym) * .95, sim(q, x.full) * .9);
+    if (qw[0] && x.w[0] && phon(qw[0]) === phon(x.w[0])) sc += .08;
+    if (sc > bs) { bs = sc; best = x.x; }
+  }
+  return bs >= .78 ? best : null;
+}
+function applyAliases(t) {
+  const whole = aliases['__' + nrm(t)]; if (whole) return whole;
+  let out = ' ' + nrm(t) + ' ';
+  Object.keys(aliases).filter(k => !k.startsWith('__') && k.length >= 3).sort((a, b) => b.length - a.length).forEach(k => { out = out.replace(' ' + k + ' ', ' ' + aliases[k] + ' '); });
+  return out.trim();
+}
+function bestAlt(alts) {
+  let best = alts[0], bs = -1;
+  alts.forEach((a, i) => {
+    const t = ' ' + applyAliases(a) + ' ';
+    let sc = -i * .1;
+    if (TABS.some(([re]) => re.test(t))) sc += 1;
+    if (findStock(stripVerbs(t))) sc += 2;
+    if (/\b(refresh|update|briefing|news|gainers|losers|microcap|smallcap|who is buying|holders)\b/.test(t)) sc += 1;
+    if (sc > bs) { bs = sc; best = a; }
+  });
+  return best;
+}
+function focusCard(t) {   // after opening a tab, scroll to the card the words point at and flash it
+  const words = t.toLowerCase().split(/\W+/).filter(w => w.length >= 3 && !/^(the|show|open|and|for|with|what|who|are|how|tab|view|me|give|data)$/.test(w));
+  if (!words.length) return null;
+  let best = null, bs = 0;
+  document.querySelectorAll('.view.on .card, .view.on .insights').forEach(c => { const h = (c.querySelector('h2') || {}).textContent || ''; const sc = words.filter(w => h.toLowerCase().includes(w.slice(0, 5))).length; if (sc > bs) { bs = sc; best = c; } });
+  if (best) { best.scrollIntoView({ behavior: 'smooth', block: 'start' }); best.classList.remove('flash'); void best.offsetWidth; best.classList.add('flash'); return best.querySelector('h2').textContent.trim(); }
+  return null;
 }
 const TABS = [[/brief|highlight|summary|what.?s (happening|up|new)|catch me up|overview|morning|update me/, 'brief'], [/news|headline|wire/, 'news'], [/pulse|breadth|market|index|indices|vix|fii|dii|flow/, 'pulse'], [/mover|gainer|loser|top|bottom|heat ?map/, 'movers'],
   [/sector|rotation|theme/, 'sectors'], [/smart money|deal|bulk|block|accumulat|distribut|institution/, 'smart'], [/owner|sharehold|holder|promoter|pledge|mutual fund|fund house/, 'own'], [/screen|scan|breakout|momentum|trend|oversold|compounder|breakdown/, 'screens']];
-function act(raw) {
-  const reply = runCommand(raw);
+function act(raw, taught) {
+  if (!taught) lastHeard = raw;
+  const reply = runCommand(applyAliases(raw));
   hud('Done', raw, reply);
   say(reply);
 }
@@ -303,7 +401,7 @@ function runCommand(raw) {
     if (r) {
       select(r.sym, true);
       if (sm[1] === 'chart' || /tradingview|candle/.test(t)) { const w = window.open(LINKS(r.sym).tv, '_blank', 'noopener'); if (!w) toast('Your browser blocked the chart window: use the TradingView button in the terminal.', 6000); }
-      return `${r.n}, ${r.s}. ₹${fnum(r.px, 2)}, ${r.r1 >= 0 ? 'up' : 'down'} ${Math.abs(r.r1 ?? 0).toFixed(1)} percent today, ${r.r1m >= 0 ? 'up' : 'down'} ${Math.abs(r.r1m ?? 0).toFixed(1)} percent over a month. Momentum score ${r.mom ?? 'not available'}${r.vr >= 2 ? `, volume ${r.vr.toFixed(1)} times normal` : ''}.`;
+      return `Opening ${r.n.replace(/ Ltd\.?| Limited/i, '')}. ${r.s}, ₹${fnum(r.px, 2)}, ${r.r1 >= 0 ? 'up' : 'down'} ${Math.abs(r.r1 ?? 0).toFixed(1)} percent today, ${r.r1m >= 0 ? 'up' : 'down'} ${Math.abs(r.r1m ?? 0).toFixed(1)} percent over a month. Momentum score ${r.mom ?? 'not available'}${r.vr >= 2 ? `, volume ${r.vr.toFixed(1)} times normal` : ''}.`;
     }
   }
   // tabs
@@ -312,11 +410,14 @@ function runCommand(raw) {
     openTab(tb[1]);
     if (tb[1] === 'movers') { const U = uni().filter(r => r[st.per] != null).sort((a, b) => b[st.per] - a[st.per]); const lose = /loser|bottom|worst|fall/.test(t); const L = lose ? U.slice(-3).reverse() : U.slice(0, 3); return `${lose ? 'Top losers' : 'Top gainers'}, ${uname()}, ${PER[st.per]}: ${L.map(r => `${r.sym} ${fmt(r[st.per])}`).join(', ')}.`; }
     if (tb[1] === 'brief') return briefSpeech(briefData());
-    return `Opening ${document.querySelector(`#tabs button[data-t="${tb[1]}"]`).textContent.replace('◆ ', '')}${changed.length ? ' for ' + changed.join(', ') : ''}.`;
+    const name = document.querySelector(`#tabs button[data-t="${tb[1]}"]`).textContent.replace('◆ ', '');
+    const card = focusCard(t);
+    return `Opening ${name}${changed.length ? ' for ' + changed.join(', ') : ''}${card ? ', and taking you to ' + card.toLowerCase() : ''}.`;
   }
   if (changed.length) { renderAll(); return 'Switched to ' + changed.join(', ') + '.'; }
-  const r = findStock(t); if (r) { select(r.sym, true); return `${r.n}: ${fmt(r.r1)} today, ${fmt(r.r1m)} over a month.`; }
-  return `I didn't catch a command in "${raw.trim()}". Say help for examples.`;
+  const r = findStock(stripVerbs(t)); if (r) { select(r.sym, true); return `Opening ${r.n.replace(/ Ltd\.?| Limited/i, '')}: ${fmt(r.r1)} today, ${fmt(r.r1m)} over a month.`; }
+  const cardHit = focusCard(t); if (cardHit) return `Here is ${cardHit.toLowerCase()}.`;
+  return `I didn't catch that: "${raw.trim()}". If I misheard a name, type what you meant in the box below and I'll remember it.`;
 }
 
 // ------------------------------------------------------------------ COMMAND PALETTE

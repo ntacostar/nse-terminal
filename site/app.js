@@ -76,7 +76,7 @@ async function loadAll(quiet) {
     META = m; S = s; MK = mk_; DL = d; OWN = o;
     [...new Set(S.map(r => r.s))].sort().forEach(x => { if (!SECCOL[x]) SECCOL[x] = PAL[Object.keys(SECCOL).length % PAL.length]; });
     fillSec(); renderStatus(); renderAll(); renderTerm();
-    if (st.sel) select(st.sel, false); else { const top = uni().filter(r => r.r1 != null).sort((a, b) => b.r1 - a.r1)[0]; if (top) select(top.sym, false); }
+    if (st.sel) select(st.sel, false);   // the list stays visible until you pick a stock
     if (fresh && !quiet) toast(`New data loaded: as of ${fdate(META.asof)}`);
     if (window.onDataLoaded) onDataLoaded({ fresh, quiet });
   } catch (e) {

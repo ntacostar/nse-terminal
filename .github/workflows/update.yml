@@ -52,6 +52,9 @@ jobs:
           git add state
           if git diff --cached --quiet; then echo "no history changes"; else git commit -m "data: $(date -u +%F)" && git pull --rebase -X ours && git push; fi
 
+      - name: Stamp file versions so browsers load the newest code
+        run: sed -i "s/?v=[A-Za-z0-9]*/?v=${{ github.run_id }}/g" site/index.html
+
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
