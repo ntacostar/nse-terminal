@@ -99,12 +99,58 @@ async function collectNews(env) {
   return out;
 }
 
+// ---------------------------------------------------------------- live prices (market hours)
+// Tries from Cloudflare first (Yahoo's NSE quotes, 20 per call; NSE for index levels and filings). If that
+// fails, asks GitHub to run the intraday job instead.
+const WATCH = ['NIFTY 50', 'NIFTY MIDCAP 150', 'NIFTY SMALLCAP 250', 'NIFTY MICROCAP 250', 'INDIA VIX'];
+const r2 = x => x == null || isNaN(x) ? null : Math.round(x * 100) / 100;
+async function collectLive(env) {
+  const uniRes = await env.ASSETS.fetch(new Request('https://assets.local/data/syms.json'));
+  if (!uniRes.ok) throw new Error('universe missing');
+  const uni = Object.fromEntries(await uniRes.json());
+  const syms = Object.keys(uni), batches = [];
+  for (let i = 0; i < syms.length; i += 20) batches.push(syms.slice(i, i + 20));
+  const H = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', Accept: 'application/json' };
+  const s = {}; let ts = 0;
+  await Promise.all(batches.map(async (b, k) => {
+    const u = `https://query${1 + k % 2}.finance.yahoo.com/v7/finance/spark?range=1d&interval=1d&symbols=` + b.map(x => encodeURIComponent(x) + '.NS').join(',');
+    try {
+      const r = await fetch(u, { headers: H }); if (!r.ok) return;
+      for (const x of ((await r.json()).spark || {}).result || []) {
+        const m = ((x.response || [])[0] || {}).meta || {}, sym = (x.symbol || '').slice(0, -3), px = m.regularMarketPrice, pc = m.chartPreviousClose || m.previousClose;
+        if (uni[sym] && px) { s[sym] = { i: uni[sym], px: r2(px), pc: r2(pc), ch: pc ? r2((px / pc - 1) * 100) : null, hi: r2(m.regularMarketDayHigh), lo: r2(m.regularMarketDayLow), v: m.regularMarketVolume ?? null }; ts = Math.max(ts, m.regularMarketTime || 0); }
+      }
+    } catch (e) { }
+  }));
+  const n = Object.keys(s).length;
+  if (n < 100) throw new Error('only ' + n + ' live prices');
+  const idx = {}; let filings = [];
+  const NH = { ...H, Referer: 'https://www.nseindia.com/' };
+  try { const j = await (await fetch('https://www.nseindia.com/api/allIndices', { headers: NH })).json(); for (const x of j.data || []) if (WATCH.includes(x.index)) idx[x.index] = { last: x.last, ch: x.percentChange }; } catch (e) { }
+  try {
+    const j = await (await fetch('https://www.nseindia.com/api/corporate-announcements?index=equities', { headers: NH })).json();
+    const skip = /trading window|newspaper|loss of share|duplicate share|certificate|74\(5\)|compliance|closure of|ESOP|ESOS|allotment of equity shares under|change in.*(address|email)|reg\. 39/i;
+    filings = (Array.isArray(j) ? j : []).filter(x => uni[x.symbol] && !skip.test((x.desc || '') + ' ' + (x.attchmntText || '').slice(0, 120))).slice(0, 150).map(x => {
+      const d = new Date(String(x.an_dt || '').replace(/(\d+)-(\w+)-(\d+) /, '$2 $1 $3 ') + ' GMT+0530');
+      return { t: `${x.symbol}: ${x.desc}`, s: (x.attchmntText || '').slice(0, 300), u: x.attchmntFile || 'https://www.nseindia.com/companies-listing/corporate-filings-announcements', d: isNaN(d) ? new Date().toISOString() : d.toISOString(), src: 'NSE filing', sec: 'Announcements',
+        c: /financial result|results/i.test(x.desc) ? 'Results' : 'Corporate', tone: 'neu', sy: [[x.symbol, uni[x.symbol]]],
+        imp: /result|outcome of board|acquisition|award|order|bagging|merger|scheme of arrangement|fund raising|preferential|QIP|buyback|bonus|split/i.test(x.desc) ? 4 : 2 };
+    });
+  } catch (e) { }
+  const t = new Date((ts || Date.now() / 1000) * 1000);
+  const tIst = new Date(t.getTime() + 5.5 * 3600e3);
+  const out = { t: tIst.toISOString().replace('Z', '+05:30'), date: tIst.toISOString().slice(0, 10), fetched: new Date().toISOString(), n, idx, s, filings, src: 'worker' };
+  await env.STORE.put('live.json', JSON.stringify(out));
+  return out;
+}
+async function liveOrGithub(env) { try { return await collectLive(env); } catch (e) { await env.STORE.put('live-error', String(e.message || e)); return dispatch(env, 'intraday.yml'); } }
+
 // ---------------------------------------------------------------- schedule
 function ist(d = new Date()) { const t = new Date(d.getTime() + 5.5 * 3600e3); return { h: t.getUTCHours(), m: t.getUTCMinutes(), wd: t.getUTCDay() }; }
 async function onSchedule(env, when) {
   const { h, m, wd } = ist(when), weekday = wd >= 1 && wd <= 5, at = (H, M) => h === H && m >= M && m < M + 5;
   const jobs = [collectNews(env)];
-  if (weekday && ((h >= 9 && h <= 15 && m >= 15 && m < 20) || at(15, 35))) jobs.push(dispatch(env, 'intraday.yml'));
+  if (weekday && ((h >= 9 && h <= 15 && m >= 15 && m < 20) || at(15, 35))) jobs.push(liveOrGithub(env));
   if ((weekday && (at(18, 30) || at(21, 30))) || at(7, 45)) jobs.push(dispatch(env, 'update.yml'));
   await Promise.allSettled(jobs);
   await env.STORE.put('last-cron', JSON.stringify({ at: when.toISOString(), ist: `${h}:${String(m).padStart(2, '0')}` }));
@@ -137,7 +183,10 @@ export default {
     }
     if (p === '/api/update' && req.method === 'POST') {
       const { h, wd } = ist(), open = wd >= 1 && wd <= 5 && h >= 9 && h < 16;
-      const wf = url.searchParams.get('what') === 'live' || open ? ['intraday.yml'] : ['update.yml'];
+      if (url.searchParams.get('what') === 'live' || open) {
+        try { const l = await collectLive(env); ctx.waitUntil(collectNews(env)); return json({ ok: true, started: ['live'], done: true, n: l.n, at: new Date().toISOString() }); } catch (e) { /* fall through to GitHub */ }
+      }
+      const wf = open ? ['intraday.yml'] : ['update.yml'];
       const r = await Promise.all(wf.map(w => dispatch(env, w)));
       ctx.waitUntil(collectNews(env));
       const ok = r.every(x => x.status === 204);

@@ -227,3 +227,5 @@ aside{overflow:hidden}
 .btn.talk{display:inline-flex;align-items:center;gap:7px;border-color:var(--cyan);color:var(--cyan2);background:rgba(34,211,238,.1);box-shadow:var(--glow)}
 .btn.talk .mic{width:9px;height:9px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px var(--cyan)}
 .btn.talk.on{background:rgba(34,211,238,.25)} .btn.talk.on .mic{background:var(--down);box-shadow:0 0 10px var(--down);animation:blink .8s infinite}
+
+.livebadge{color:var(--up);font-weight:700;letter-spacing:.04em}

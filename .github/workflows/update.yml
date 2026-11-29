@@ -1,16 +1,12 @@
 name: update
 
-# Fetch fresh NSE data and publish the terminal.
-# Runs on its own every evening after NSE publishes its end-of-day files, again
-# later in the evening in case files were late, once each morning (shareholding
-# filings, weekends), and whenever you press "Run workflow" or the site's
-# "Update from NSE" button.
+# Fetch the latest NSE end-of-day files, recalculate everything and publish the terminal.
+# Started by the Cloudflare Worker's timer (18:30 and 21:30 IST on weekdays, 07:45 daily) or the site's
+# "Update from NSE" button. GitHub's own schedule below is only a safety net.
+# Publishes to Cloudflare when its secrets are set, otherwise to GitHub Pages.
 on:
   schedule:
-    - cron: "40 12 * * 1-5"   # 18:10 IST
-    - cron: "50 13 * * 1-5"   # 19:20 IST
-    - cron: "20 15 * * 1-5"   # 20:50 IST
-    - cron: "15 2 * * *"      # 07:45 IST every day
+    - cron: "45 16 * * 1-5"   # 22:15 IST safety net
   workflow_dispatch:
 
 permissions:
@@ -26,6 +22,11 @@ jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      cf: ${{ steps.where.outputs.cf }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v4
 
@@ -57,17 +58,37 @@ jobs:
           git add state site/voice
           if git diff --cached --quiet; then echo "no history changes"; else git commit -m "data: $(date -u +%F)" && git pull --rebase -X ours && git push; fi
 
+      - name: Stock list for the live-price collector
+        run: python -c "import csv,json; r=list(csv.reader(open('state/export/stocks.csv')))[2:]; json.dump([[x[0],'S' if x[2].startswith('Small') else 'M'] for x in r], open('site/data/syms.json','w'))"
+
       - name: Stamp file versions so browsers load the newest code
         run: sed -i "s/?v=[A-Za-z0-9]*/?v=${{ github.run_id }}/g" site/index.html
 
+      - id: where
+        run: echo "cf=${{ env.CLOUDFLARE_API_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish to Cloudflare (site, Worker, password, GitHub key)
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        env:
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          GH_DISPATCH: ${{ secrets.DISPATCH_TOKEN }}
+        run: |
+          bash ci/cf-setup.sh
+          wrangler deploy
+          node -e 'require("fs").writeFileSync("/tmp/sec.json", JSON.stringify({SITE_PASSWORD: process.env.SITE_PASSWORD, GH_TOKEN: process.env.GH_DISPATCH}))'
+          wrangler secret bulk /tmp/sec.json && rm /tmp/sec.json
+
       - uses: actions/configure-pages@v5
+        if: ${{ env.CLOUDFLARE_API_TOKEN == '' }}
       - uses: actions/upload-pages-artifact@v3
+        if: ${{ env.CLOUDFLARE_API_TOKEN == '' }}
         with:
           path: site
 
   # Deploying in its own job avoids GitHub's "artifact not found" race right after upload.
   deploy:
     needs: update
+    if: ${{ needs.update.outputs.cf != 'true' }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages

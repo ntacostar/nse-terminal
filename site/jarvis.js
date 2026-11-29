@@ -15,7 +15,7 @@ function openTab(t) { const b = document.querySelector(`#tabs button[data-t="${t
 function setSeg(id, key, v) { const b = document.querySelector(`#${id} button[data-v="${v}"]`); if (!b) return; document.querySelectorAll(`#${id} button`).forEach(x => x.classList.remove('on')); b.classList.add('on'); st[key] = v; }
 function showBriefing(force) { if (force || pref('brief', true)) openTab('brief'); }
 let firstLoad = true;
-window.onDataLoaded = ({ fresh }) => { if (firstLoad) { firstLoad = false; endBoot(); if (!location.hash || location.hash === '#brief') showBriefing(); } else if (fresh) showBriefing(); if (st.view === 'brief') renderBrief(); };
+window.onDataLoaded = ({ fresh }) => { applyLive(); if (NEWS.items.length) { NEWS.items.forEach(tagItem); renderTicker(); } if (firstLoad) { firstLoad = false; endBoot(); if (!location.hash || location.hash === '#brief') showBriefing(); } else if (fresh) showBriefing(); if (st.view === 'brief') renderBrief(); };
 
 // ------------------------------------------------------------------ NEWS
 let NEWS = { items: [], sources: [] }, newsAt = 0, newsErr = '';
@@ -23,7 +23,52 @@ const seen = new Set(JSON.parse((() => { try { return localStorage.getItem('nt-s
 const nst = { c: '', tone: '', mine: false, q: '' };
 const NEWS_MS = 5 * 60 * 1000;
 let nextNews = Date.now() + NEWS_MS;
-const newsURL = () => `https://raw.githubusercontent.com/${cfg.repo || 'ntacostar/nse-terminal'}/news/news.json`;
+// Hosted behind the Cloudflare Worker, everything is same-origin; the old github.io copy reads the news branch.
+const ON_WORKER = (!/github\.io$/.test(location.hostname) && location.protocol === 'https:') || location.port === '8787';   // 8787 = local Worker test
+const newsURL = () => ON_WORKER ? '/news.json' : `https://raw.githubusercontent.com/${cfg.repo || 'ntacostar/nse-terminal'}/news/news.json`;
+
+// ---- headline tagging (category, tone, importance, stocks named) — runs here so the Worker stays light
+const NCAT_RE = [
+  ['Policy', /\bRBI\b|\bSEBI\b|government|ministry|cabinet|policy|budget|\bGST\b|tariff|\bduty\b|\bPLI\b|regulat|notification|circular|repo rate|monetary|fiscal|subsid|ban\b|export curb|import curb|\bCCI\b/i],
+  ['Funds & Flows', /\bFIIs?\b|\bFPIs?\b|\bDIIs?\b|mutual funds?|\bMFs?\b|block deal|bulk deal|stake|\bSIP\b|\bAMFI\b|inflow|outflow|promoter|pledge|\bOFS\b|\bQIP\b|buys? shares|sells? shares|offloads?|picks up/i],
+  ['Results', /\bQ[1-4]\b|results?|net profit|profit|revenue|earnings|EBITDA|margin|guidance|PAT\b/i],
+  ['Corporate', /\border\b|orders|contract|wins|bags|acquisition|acquire|merger|demerger|\bIPO\b|listing|launch|approval|USFDA|capex|expansion|plant|dividend|bonus|split|buyback|rating/i],
+  ['Global', /\bFed\b|US |Wall Street|China|global|crude|Brent|dollar|Treasury|Europe|Japan|geopolit/i],
+  ['Markets', /Sensex|Nifty|market|smallcap|midcap|rupee|stocks? to (buy|watch)|gainers|losers|rally|sell-?off/i]];
+const POS_RE = /\b(?:surge|soar|jump|rall(?:y|ies)|gain|rise|rises|climb|record high|wins|bags|upgrade|beats|approval|boost|strong|robust|buy\b|bullish|outperform|top gainer|hits 52-week high|upper circuit|order win|raises stake|hikes stake)/gi;
+const NEG_RE = /\b(?:fall|falls|slump|plunge|crash|tumble|slide|decline|drop|cut\b|downgrade|probe|penalty|fine\b|loss|weak|miss|sell-?off|bearish|underperform|raid|default|resign|exit|lower circuit|52-week low|ban\b|pledge|offload|trims stake)/gi;
+const UPM = /\b(up|rise[sn]?|jump(s|ed)?|climb(s|ed)?|gain(s|ed)?|surge[sd]?|rall(y|ies|ied)|soar(s|ed)?|zoom(s|ed)?)\s+(over\s+|nearly\s+|about\s+)?\d+(\.\d+)?\s?%/i;
+const DNM = /\b(down|fall(s|en)?|fell|drop(s|ped)?|slump(s|ed)?|crash(es|ed)?|plunge[sd]?|tumble[sd]?|sink(s)?|sank|slide[sd]?|tank(s|ed)?)\s+(over\s+|nearly\s+|about\s+)?\d+(\.\d+)?\s?%/i;
+const STOPSYM = new Set('STAR CLEAN RAIN GLAND SAFARI TIMEX CERA QUESS ROUTE SKIPPER SUBROS ACE TI SIS NCC BLS EPL FSL IGL IEX KEC KSB MGL PTC RBA SCI AVL OMNI TARC ICIL APOLLO CENTUM MOIL MMTC IFCI IDBI NAVA ATUL CESC'.split(' '));
+const GEN_RE = /\b(industries|india|technologies|technology|limited|ltd|enterprises|solutions|services|systems|company|corporation|corp|holdings|international|the|and|of|co|engineering|infrastructure|products)\b/gi;
+const reEsc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+let UNI = null;
+function newsUniverse() {
+  if (UNI && UNI.n === S.length) return UNI.list;
+  const core = n => n.replace(GEN_RE, ' ').replace(/[^A-Za-z0-9&' ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const cores = S.map(r => core(r.n)), first = {};
+  cores.forEach(c => { if (c) { const f = c.split(' ')[0].toLowerCase(); first[f] = (first[f] || 0) + 1; } });
+  const list = S.map((r, k) => {
+    let c = cores[k]; if (c && first[c.split(' ')[0].toLowerCase()] > 1) c = r.n.replace(/\s+(Ltd\.?|Limited)$/i, '');
+    const pats = []; if (c && c.length >= 6) pats.push(new RegExp('\\b' + reEsc(c) + '\\b'));
+    if (r.sym.length >= 5 && /^[A-Z]+$/.test(r.sym) && !STOPSYM.has(r.sym)) pats.push(new RegExp('\\b' + r.sym + '\\b'));
+    return [r.sym, r.i, pats];
+  }).filter(x => x[2].length);
+  UNI = { n: S.length, list }; return list;
+}
+function tagItem(it) {
+  if (it.c && it.imp && (it.src === 'NSE filing' || it._u)) return it;
+  it._u = S.length > 0;
+  const text = it.t + ' . ' + (it.s || '');
+  let c = (NCAT_RE.find(([, re]) => re.test(it.t)) || NCAT_RE.find(([, re]) => re.test(text)) || ['Markets'])[0];
+  if (/^(RBI|SEBI|PIB)$/.test(it.src)) c = 'Policy';
+  let pos = (it.t.match(POS_RE) || []).length, neg = (it.t.match(NEG_RE) || []).length;
+  const u = UPM.test(it.t), d = DNM.test(it.t); if (u && !d) pos += 2; else if (d && !u) neg += 2;
+  let sy = S.length ? newsUniverse().filter(([, , p]) => p.some(re => re.test(it.t))).slice(0, 4).map(([s, i]) => [s, i]) : [];
+  let imp = 1 + (sy.length ? 2 : 0) + (c === 'Policy' ? 2 : /Funds|Results/.test(c) ? 1 : 0) + (/\bRBI\b|\bSEBI\b|repo|budget|tariff|block deal|bulk deal|stake|order|upper circuit|lower circuit|record|crash|surge|plunge/i.test(it.t) ? 1 : 0);
+  if (/recovery certificate|release order|notice of attachment|demand notice|settlement order|adjudication order|exemption order|order in the matter of|summons|show cause/i.test(it.t)) { imp = 1; sy = []; }
+  return Object.assign(it, { c, tone: pos > neg ? 'pos' : neg > pos ? 'neg' : 'neu', sy, imp: Math.min(imp, 5) });
+}
 const ago = d => { const m = Math.round((Date.now() - new Date(d)) / 60000); return m < 1 ? 'now' : m < 60 ? m + 'm' : m < 1440 ? Math.floor(m / 60) + 'h' : Math.floor(m / 1440) + 'd'; };
 const nkey = it => it.u || it.t;
 async function loadNews() {
@@ -33,6 +78,8 @@ async function loadNews() {
     if (!r.ok) throw new Error('news ' + r.status);
     const j = await r.json();
     const fresh = NEWS.items.length && j.items.filter(it => !NEWS.items.some(o => nkey(o) === nkey(it)));
+    j.items = (j.items || []).map(tagItem);
+    if (LIVE && LIVE.filings) { const have = new Set(j.items.map(x => x.u)); LIVE.filings.forEach(x => { if (!have.has(x.u)) j.items.push(x); }); j.items.sort((a, b) => String(b.d).localeCompare(String(a.d))); }
     NEWS = j; newsAt = Date.now(); newsErr = '';
     if (!seen.size) NEWS.items.forEach(it => seen.add(nkey(it)));
     renderTicker();
@@ -504,6 +551,8 @@ const h0 = location.hash.slice(1);
 if (h0 && h0 !== 'brief' && document.querySelector(`#tabs button[data-t="${h0}"]`)) document.querySelector(`#tabs button[data-t="${h0}"]`).click(); else renderBrief();
 loadNews();
 loadAll(true);
+loadLive();
+setInterval(() => { if (!document.hidden) loadLive(); }, 5 * 60 * 1000);
 
 // voice picker in Settings
 function fillVoices() {
@@ -515,3 +564,60 @@ function fillVoices() {
 }
 if ('speechSynthesis' in window) { fillVoices(); speechSynthesis.addEventListener('voiceschanged', fillVoices); }
 $('#setVoiceName').onchange = e => { try { localStorage.setItem('nt-voice-name', e.target.value); } catch (x) { } speakThen('Hey boss, this is how I sound now.'); };
+
+
+// ------------------------------------------------------------------ LIVE PRICES (hourly in market hours)
+let LIVE = null;
+async function loadLive() {
+  if (!ON_WORKER) return;
+  try { const r = await fetch('/data/live.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return; LIVE = await r.json(); applyLive(); if (S.length) renderAll(); } catch (e) { }
+}
+function applyLive() {
+  if (!S.length) return;
+  const use = LIVE && LIVE.s && META.asof && LIVE.date > META.asof;   // only overlay when newer than the last close
+  S.forEach(r => {
+    if (!r._eod) r._eod = { px: r.px, r1: r.r1 };
+    const l = use && LIVE.s[r.sym];
+    if (l && l.px) { r.px = l.px; r.r1 = l.ch; r.live = true; } else { r.px = r._eod.px; r.r1 = r._eod.r1; r.live = false; }
+  });
+  const st_ = $('#status'); if (!st_) return;
+  const old = st_.querySelector('.livebadge'); if (old) old.remove();
+  if (use) {
+    const t = new Date(LIVE.t).toLocaleString('en-IN', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+    st_.insertAdjacentHTML('afterbegin', `<span class="livebadge" title="1D shows today's move so far; other periods use the last close">● LIVE ${esc(t)} IST</span> · `);
+  }
+}
+
+// ------------------------------------------------------------------ UPDATE BUTTON via the Worker (no token needed)
+if (ON_WORKER) {
+  ['setRepo', 'setTok'].forEach(id => { const el = $('#' + id); if (el) el.closest('label').style.display = 'none'; });
+  const clr = $('#setClear'); if (clr) { clr.textContent = 'Sign out'; clr.onclick = () => { location.href = '/logout'; }; }
+  document.querySelectorAll('#modal .mbox p').forEach((p, i) => { if (i === 1) p.style.display = 'none'; });
+  $('#btnUpdate').onclick = async () => {
+    const b = $('#btnUpdate'); b.disabled = true; const label = b.textContent;
+    const step = t => { b.textContent = t; };
+    try {
+      step('⚡ Starting…');
+      const r = await fetch('/api/update', { method: 'POST' }); const j = await r.json();
+      if (!j.ok) throw new Error(j.error || 'could not start');
+      if (j.done) { await Promise.all([loadLive(), loadNews()]); toast(`Live prices updated for ${j.n} stocks.`, 5000); showBriefing(true); b.textContent = label; b.disabled = false; return; }
+      const wf = j.started[0] === 'intraday.yml' ? 'intraday' : 'update';
+      toast(wf === 'intraday' ? 'Fetching live prices for all 500 stocks (about 1 minute).' : 'Fetching the latest NSE files and recalculating (about 2 minutes).', 6000);
+      const t0 = Date.now(); let seen = false;
+      while (Date.now() - t0 < 10 * 60000) {
+        await new Promise(res => setTimeout(res, 6000));
+        const s2 = await (await fetch('/api/status?wf=' + wf)).json();
+        if (s2.created && new Date(s2.created) >= new Date(j.at) - 30000) seen = true;
+        if (!seen) { step('⚡ Queued…'); continue; }
+        if (s2.status !== 'completed') { step(`⚡ ${wf === 'intraday' ? 'Fetching prices' : 'Fetching from NSE'}… ${Math.round((Date.now() - t0) / 1000)}s`); continue; }
+        if (s2.conclusion !== 'success') throw new Error('the job finished with ' + s2.conclusion);
+        step('⚡ Publishing…'); await new Promise(res => setTimeout(res, wf === 'update' ? 25000 : 3000));
+        const before = META.generated;
+        await Promise.all([loadAll(), loadLive(), loadNews()]);
+        toast(wf === 'update' && META.generated === before ? 'Done. NSE has not published anything newer yet.' : 'Updated.', 6000);
+        showBriefing(true); break;
+      }
+    } catch (e) { toast('Update failed: ' + e.message, 8000); }
+    b.textContent = label; b.disabled = false;
+  };
+}
