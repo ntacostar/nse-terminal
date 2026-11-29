@@ -223,3 +223,7 @@ aside{overflow:hidden}
 .teach input{flex:1;background:#02070d;color:var(--text);border:1px solid var(--line);border-radius:4px;padding:7px;font:13px var(--mono)}
 .card.flash,.insights.flash{animation:flash 1.6s ease-out}
 @keyframes flash{0%,40%{box-shadow:0 0 0 2px var(--cyan),0 0 26px rgba(34,211,238,.6)}100%{box-shadow:none}}
+
+.btn.talk{display:inline-flex;align-items:center;gap:7px;border-color:var(--cyan);color:var(--cyan2);background:rgba(34,211,238,.1);box-shadow:var(--glow)}
+.btn.talk .mic{width:9px;height:9px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px var(--cyan)}
+.btn.talk.on{background:rgba(34,211,238,.25)} .btn.talk.on .mic{background:var(--down);box-shadow:0 0 10px var(--down);animation:blink .8s infinite}

@@ -45,11 +45,16 @@ jobs:
           SHP_BUDGET_S: "1200"
         run: python pipeline/update.py
 
+      - name: Record Jarvis voice lines (once)
+        continue-on-error: true
+        run: |
+          if [ "$(ls site/voice/*.mp3 2>/dev/null | wc -l)" -lt 6 ]; then pip install -q edge-tts && python pipeline/voice.py; fi
+
       - name: Save collected history (deals, FII/DII, shareholding)
         run: |
           git config user.name "terminal-bot"
           git config user.email "terminal-bot@users.noreply.github.com"
-          git add state
+          git add state site/voice
           if git diff --cached --quiet; then echo "no history changes"; else git commit -m "data: $(date -u +%F)" && git pull --rebase -X ours && git push; fi
 
       - name: Stamp file versions so browsers load the newest code

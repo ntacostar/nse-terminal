@@ -24,6 +24,7 @@
   <div class="brand"><span>J.A.R.V.I.S.</span><small>Smallcap &amp; Microcap Intelligence Terminal</small></div>
   <div class="status" id="status">Loading…</div>
   <div class="controls">
+    <button id="btnJarvis" class="btn talk" title="Talk to Jarvis (or press J)"><span class="mic"></span> Jarvis</button>
     <button id="btnCmd" class="btn ghost" title="Command bar (Ctrl+K or /)">⌘ Command</button>
     <label class="auto" title="Listen for the word 'Jarvis' continuously"><input type="checkbox" id="wakeChk"> Wake word</label>
     <label class="auto"><input type="checkbox" id="autoChk" checked> Auto-refresh <span id="countdown"></span></label>
@@ -113,6 +114,7 @@
     <label>Repository (owner/name)<input id="setRepo" placeholder="ntacostar/nse-terminal"></label>
     <label>GitHub token<input id="setTok" type="password" placeholder="github_pat_…"></label>
     <label class="row"><input type="checkbox" id="setVoice" checked> Jarvis speaks replies aloud</label>
+    <label>Jarvis's voice for replies<select id="setVoiceName" style="display:block;width:100%;margin-top:4px;background:#02070d;color:var(--text);border:1px solid var(--line);border-radius:4px;padding:8px"></select></label>
     <label class="row"><input type="checkbox" id="setBoot" checked> Show briefing on every refresh</label>
     <div class="mrow"><button class="btn accent" id="setSave">Save</button><button class="btn ghost" id="setClear">Forget token</button><button class="btn ghost" id="setClose">Close</button></div>
   </div>
