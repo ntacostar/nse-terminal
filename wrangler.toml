@@ -1,0 +1,21 @@
+# Cloudflare Worker: password gate + site hosting + schedule + news collector + update API.
+name = "nse-terminal"
+main = "worker/index.js"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "./site"
+binding = "ASSETS"
+run_worker_first = true
+
+[[kv_namespaces]]
+binding = "STORE"
+id = "__KV_ID__"
+
+# One trigger every 5 minutes; the Worker decides by Indian time what to run (news always; prices hourly
+# 9:15-15:35 on weekdays; full rebuild at 18:30 and 21:30).
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+REPO = "ntacostar/nse-terminal"
