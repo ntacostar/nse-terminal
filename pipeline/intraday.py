@@ -68,6 +68,9 @@ def main():
     except Exception as e:  # noqa
         errors.append("indices: %s" % e)
     filings, ferr = news.nse_announcements(uni)
+    for x in filings:
+        if hasattr(x.get("d"), "isoformat"):
+            x["d"] = x["d"].isoformat()
     if ferr:
         errors.append("filings: " + ferr)
     # NSE's stamp looks like "28-Nov-2026 15:30:00"
