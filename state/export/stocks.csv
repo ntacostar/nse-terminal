@@ -170,7 +170,7 @@ RBA,Restaurant Brands Asia,Microcap 250,Consumer Services,94.56,-1.62,6.13,4.05,
 RCF,Rashtriya Chemicals & Fertilizers,Microcap 250,Chemicals,101.52,0.39,-2.81,-4.07,0.4,-11.66,-17.5,-27.38,35.0,41.0,0.6,42.5,-32.7,44.6,False,False,75.0,0.0,1.4,-1.03,0.07,0.0,0.32,0.0
 REFEX,Refex Industries,Microcap 250,Utilities,206.5,-1.31,1.82,-10.33,-8.73,-26.92,-30.77,-38.71,7.0,5.0,0.32,48.6,-44.4,37.9,False,False,56.56,-0.01,0.55,-0.38,0.12,-0.01,0.65,47.39
 RELAXO,Relaxo Footwears,Microcap 250,Consumer Durables,264.4,0.06,-4.31,-6.19,-9.48,-23.31,-17.15,-35.13,13.0,11.0,0.73,45.6,-41.9,38.9,False,False,71.27,0.0,2.97,-0.14,9.36,-0.16,9.58,0.0
-RELIGARE,Religare Enterprises,Microcap 250,Financial Services,217.03,-0.38,-3.54,-3.74,-7.03,-15.58,-3.41,-10.71,35.0,27.0,0.4,66.7,-22.5,39.0,False,False,31.26,0.7,9.76,0.12,2.91,-2.33,7.52,0.0
+RELIGARE,Religare Enterprises,Microcap 250,Financial Services,217.03,-0.38,-3.54,-3.74,-7.03,-15.58,-3.41,-10.71,35.0,27.0,0.4,66.7,-22.5,39.0,False,False,33.55,2.29,9.33,-0.43,0.86,-2.05,5.74,0.0
 RENUKA,Shree Renuka Sugars,Microcap 250,FMCG,19.76,-2.42,4.61,8.81,8.63,-17.8,-9.98,-26.13,38.0,21.0,0.39,28.5,-34.8,55.0,True,False,62.48,0.0,2.58,0.42,0.1,0.0,6.82,0.0
 RESPONIND,Responsive Industries,Microcap 250,Consumer Durables,136.14,2.08,-7.31,1.25,-1.63,-12.11,-19.88,-37.65,29.0,40.0,2.34,9.6,-43.5,45.7,False,False,59.14,0.0,7.57,0.09,0.04,0.04,3.02,6.49
 ROUTE,Route Mobile,Microcap 250,Telecommunication,439.8,0.19,0.76,-0.29,-2.59,-12.31,-13.93,-33.95,30.0,39.0,0.43,46.4,-42.8,52.3,True,False,74.85,0.0,1.64,-0.76,1.26,-1.68,2.2,0.0
@@ -401,7 +401,7 @@ LEMONTREE,Lemon Tree Hotels,Smallcap 250,Consumer Services,123.43,-1.31,-3.47,-0
 LTFOODS,LT Foods,Smallcap 250,FMCG,405.3,-0.83,-1.06,-4.51,-3.57,-8.88,8.7,-2.4,47.0,41.0,0.14,48.1,-17.4,43.6,False,False,51.01,0.0,8.3,0.09,9.75,0.32,11.23,0.0
 MANAPPURAM,Manappuram Finance,Smallcap 250,Financial Services,275.85,2.6,4.06,-9.2,-15.23,-18.8,-7.8,-2.32,23.0,16.0,0.96,46.5,-27.7,43.4,False,False,41.66,0.0,21.04,-1.26,15.76,2.92,17.55,0.44
 MGL,Mahanagar Gas,Smallcap 250,Oil & Gas,1067.4,-0.16,-1.64,-4.96,-5.51,-2.66,-0.22,-10.66,49.0,59.0,0.38,51.5,-14.7,43.3,False,False,32.5,0.0,23.46,0.25,11.98,0.8,22.26,0.0
-MINDACORP,Minda Corporation,Smallcap 250,Auto & Components,702.35,0.43,-2.67,-0.61,-1.45,-0.06,10.85,21.8,61.0,64.0,0.85,57.3,-8.7,49.4,True,True,64.84,0.0,9.37,0.07,14.78,0.04,17.91,0.0
+MINDACORP,Minda Corporation,Smallcap 250,Auto & Components,702.35,0.43,-2.67,-0.61,-1.45,-0.06,10.85,21.8,61.0,64.0,0.85,57.3,-8.7,49.4,True,True,65.93,1.09,8.96,-0.41,14.4,-0.38,17.55,0.0
 MMTC,MMTC,Smallcap 250,Services,51.36,-0.06,-2.02,-4.73,-3.69,-19.98,-21.41,-13.94,17.0,14.0,0.27,31.3,-34.4,42.2,False,False,89.93,0.0,0.07,-0.09,0.07,0.0,1.78,0.0
 MRPL,Mangalore Refinery & Petrochemicals,Smallcap 250,Oil & Gas,162.37,-0.91,-1.13,-7.18,-7.57,-7.13,7.14,0.25,44.0,46.0,0.59,42.9,-23.5,39.4,False,False,88.58,0.0,2.45,0.28,0.37,0.06,0.54,0.0
 MSUMI,Motherson Sumi Wiring India,Smallcap 250,Auto & Components,40.96,1.11,-0.63,4.73,4.65,12.16,9.31,-12.22,67.0,82.0,1.34,73.3,-23.6,57.9,True,True,61.73,0.0,7.54,-1.37,15.65,0.42,18.31,0.0
@@ -427,7 +427,7 @@ PGEL,PG Electroplast,Smallcap 250,Consumer Durables,578.5,2.63,0.52,8.66,5.92,2.
 PINELABS,Pine Labs,Smallcap 250,Financial Services,169.28,-2.44,-1.23,-0.24,4.2,1.75,18.58,-31.09,61.0,69.0,0.52,40.0,-33.6,52.7,True,True,0.0,0,13.18,3.69,26.69,5.44,29.58,0.0
 PNBHOUSING,PNB Housing Finance,Smallcap 250,Financial Services,1142.5,-0.56,-3.15,0.58,3.84,-2.02,17.77,25.72,66.0,59.0,0.89,49.9,-6.8,49.4,True,True,28.01,-0.02,14.19,-2.62,36.46,2.84,49.29,0.0
 POLYMED,Poly Medicure,Smallcap 250,Healthcare,1597.4,-2.61,0.66,-5.16,-0.92,-6.17,15.52,-17.32,54.0,48.0,0.66,47.3,-17.7,48.6,True,True,62.42,0.0,5.35,-0.22,9.77,0.16,15.9,0.0
-POONAWALLA,Poonawalla Fincorp,Smallcap 250,Financial Services,504.95,-0.4,-3.04,2.95,6.55,7.79,32.52,4.17,79.0,77.0,0.73,57.0,-5.1,56.5,True,True,59.01,-0.01,11.64,0.68,11.75,0.53,17.16,0.0
+POONAWALLA,Poonawalla Fincorp,Smallcap 250,Financial Services,504.95,-0.4,-3.04,2.95,6.55,7.79,32.52,4.17,79.0,77.0,0.73,57.0,-5.1,56.5,True,True,55.09,-3.92,17.36,5.72,11.86,0.11,16.75,0.0
 PPLPHARMA,Piramal Pharma,Smallcap 250,Healthcare,253.77,-0.51,1.74,3.61,6.04,18.46,53.48,37.27,86.0,90.0,0.95,61.2,-1.4,65.0,True,True,34.8,0.0,13.65,1.13,12.71,-0.47,14.44,0.0
 PRIVISCL,Privi Speciality Chemicals,Smallcap 250,Chemicals,3874.3,-0.52,5.21,15.17,15.13,15.06,19.53,22.8,85.0,87.0,1.0,59.4,-1.3,73.0,True,True,60.6,0.0,2.78,0.84,7.46,-1.09,8.96,0.0
 PTCIL,PTC Industries,Smallcap 250,Capital Goods,24815.0,-6.75,-5.29,4.05,1.97,4.13,35.81,35.94,73.0,73.0,3.93,45.3,-11.0,48.0,True,True,56.46,-3.22,8.39,4.15,7.43,0.39,10.07,0.07
